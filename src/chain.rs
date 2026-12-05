@@ -122,3 +122,33 @@ impl Display for Chain {
     )
   }
 }
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn mainnet_segwit_addresses_use_wjk_hrp() {
+    // Real wjk-20 holder (taproot) on Wojakcoin mainnet.
+    let script = Script::from(hex::decode("5120623401146a86d53b4f67b2cabcb04542533fccf57ad928e7a32cc45140ceb857").unwrap());
+    let address = Chain::Mainnet.address_from_script(&script).unwrap();
+    assert_eq!(
+      address.to_string(),
+      "wjk1pvg6qz9r2sm2nknm8kt9tevz9gffnln840tvj3ear9nz9zsxwhpts56yktn"
+    );
+    assert_eq!(
+      "wjk1pvg6qz9r2sm2nknm8kt9tevz9gffnln840tvj3ear9nz9zsxwhpts56yktn"
+        .parse::<Address>()
+        .unwrap(),
+      address
+    );
+    // Legacy "bc" spelling of the same witness program is still accepted on input.
+    assert_eq!(
+      "bc1pvg6qz9r2sm2nknm8kt9tevz9gffnln840tvj3ear9nz9zsxwhptsrr4tm5"
+        .parse::<Address>()
+        .unwrap()
+        .script_pubkey(),
+      script
+    );
+  }
+}

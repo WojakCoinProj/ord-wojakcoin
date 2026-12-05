@@ -584,7 +584,7 @@ pub struct AddressEncoding<'a> {
     pub p2pkh_prefix: u8,
     /// base58 version byte for p2sh payloads (e.g. 0x05 for "3..." addresses).
     pub p2sh_prefix: u8,
-    /// hrp used in bech32 addresss (e.g. "bc" for "bc1..." addresses).
+    /// hrp used in bech32 addresss (e.g. "wjk" for "wjk1..." addresses).
     pub bech32_hrp: &'a str,
 }
 
@@ -865,7 +865,8 @@ impl fmt::Display for Address {
             Network::Testnet | Network::Signet | Network::Regtest => SCRIPT_ADDRESS_PREFIX_TEST,
         };
         let bech32_hrp = match self.network {
-            Network::Bitcoin => "bc",
+            // Wojakcoin mainnet segwit/taproot addresses use HRP "wjk" (wjk1q…, wjk1p…).
+            Network::Bitcoin => "wjk",
             Network::Testnet | Network::Signet => "tb",
             Network::Regtest => "bcrt",
         };
@@ -909,6 +910,8 @@ impl FromStr for Address {
         // try bech32
         let bech32_network = match find_bech32_prefix(s) {
             // note that upper or lowercase is allowed but NOT mixed case
+            "wjk" | "WJK" => Some(Network::Bitcoin),
+            // Legacy alias: "bc" encodes the same witness program; accepted on input only.
             "bc" | "BC" => Some(Network::Bitcoin),
             "tb" | "TB" => Some(Network::Testnet), // this may also be signet
             "bcrt" | "BCRT" => Some(Network::Regtest),
@@ -1034,6 +1037,24 @@ mod tests {
             addr,
         );
         //TODO: add serde roundtrip after no-strason PR
+    }
+
+    #[test]
+    fn test_wojakcoin_mainnet_bech32_hrp() {
+        // Real wjk-20 holder (taproot) on Wojakcoin mainnet.
+        let script = hex_script!("5120623401146a86d53b4f67b2cabcb04542533fccf57ad928e7a32cc45140ceb857");
+        let addr = Address::from_script(&script, Bitcoin).unwrap();
+        assert_eq!(
+            addr.to_string(),
+            "wjk1pvg6qz9r2sm2nknm8kt9tevz9gffnln840tvj3ear9nz9zsxwhpts56yktn"
+        );
+        roundtrips(&addr);
+        // Upper-case form parses too.
+        assert_eq!(Address::from_str(&format!("{:#}", addr)).unwrap(), addr);
+        // The legacy "bc" alias decodes to the same script but renders as wjk1.
+        let legacy = Address::from_str("bc1pvg6qz9r2sm2nknm8kt9tevz9gffnln840tvj3ear9nz9zsxwhptsrr4tm5").unwrap();
+        assert_eq!(legacy, addr);
+        assert_eq!(legacy.script_pubkey(), script);
     }
 
     #[test]
