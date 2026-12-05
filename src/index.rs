@@ -838,8 +838,11 @@ impl Index {
           body.as_deref(),
           content_type.as_deref(),
         )?;
+        // Only restore domain ownership here. `address` is the inscription's
+        // *current* owner, so it must not touch WJK-20 deployers, event
+        // addresses or pending mints (that is what `on_inscription_placed` does).
         if let Some(address) = address {
-          wjk20.on_inscription_placed(*id, *number, address)?;
+          wjk20.set_domain_owner(*id, address)?;
         }
       }
     }

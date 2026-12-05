@@ -133,7 +133,7 @@ impl<'wtx> Wjk20Updater<'wtx> {
     Ok(())
   }
 
-  fn set_domain_owner(&mut self, inscription_id: InscriptionId, address: &str) -> Result {
+  pub(crate) fn set_domain_owner(&mut self, inscription_id: InscriptionId, address: &str) -> Result {
     let id = inscription_id.store();
     let Some(name_guard) = self.tables.domain_id_to_name.get(&id)? else {
       return Ok(());
@@ -603,6 +603,11 @@ impl<'wtx> Wjk20Updater<'wtx> {
       }
     }
     if let Some((tick, mut record)) = tick_to_update {
+      // The deployer is whoever received the deploy inscription when it was
+      // revealed. Never overwrite it with a later owner.
+      if !record.deployer.is_empty() {
+        return Ok(());
+      }
       record.deployer = deployer.to_string();
       let bytes = serde_json::to_vec(&record)?;
       self.tables.deploy.insert(tick.as_str(), bytes.as_slice())?;
@@ -645,4 +650,58 @@ fn inscription_number_for_id(
     }
   }
   Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+  use {super::*, redb::ReadableDatabase, std::str::FromStr};
+
+  const DEPLOYER: &str = "WggxbawZvrssUGnNfaVny8avE24NSopUpL";
+  const LATER_OWNER: &str = "WiJh9B6JqxFrgHNpRAyfEDUFDhFv4BesQV";
+
+  fn id(n: u8) -> InscriptionId {
+    InscriptionId {
+      txid: Txid::from_str(&format!("{:064x}", n)).unwrap(),
+      index: 0,
+    }
+  }
+
+  fn deployer_of(db: &redb::Database, tick: &str) -> String {
+    let rtx = db.begin_read().unwrap();
+    let tables = open_read_tables(&rtx).unwrap();
+    let guard = tables.deploy.get(tick).unwrap().unwrap();
+    let record: DeployRecord = serde_json::from_slice(guard.value()).unwrap();
+    record.deployer
+  }
+
+  #[test]
+  fn deployer_is_original_inscriber_and_is_never_overwritten() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let db = redb::Database::create(file.path()).unwrap();
+    let deploy = id(1);
+    let body = br#"{"p":"wjk-20","op":"deploy","tick":"wojak","max":"44000000","lim":"1000"}"#;
+
+    let wtx = db.begin_write().unwrap();
+    {
+      let mut wjk20 = Wjk20Updater::new(open_write_tables(&wtx).unwrap(), Network::Bitcoin);
+      wjk20
+        .on_inscription_revealed(deploy, 3, 128253, 0, Some(body), Some("text/plain"))
+        .unwrap();
+      wjk20.on_inscription_placed(deploy, 3, DEPLOYER).unwrap();
+    }
+    wtx.commit().unwrap();
+    assert_eq!(deployer_of(&db, "wojak"), DEPLOYER);
+
+    // A later placement (e.g. a backfill using the current owner) must not
+    // replace the original deployer.
+    let wtx = db.begin_write().unwrap();
+    {
+      let mut wjk20 = Wjk20Updater::new(open_write_tables(&wtx).unwrap(), Network::Bitcoin);
+      wjk20.on_inscription_placed(deploy, 3, LATER_OWNER).unwrap();
+      // Domain-owner backfill (what `rebuild_domains` does) leaves deploys alone.
+      wjk20.set_domain_owner(deploy, LATER_OWNER).unwrap();
+    }
+    wtx.commit().unwrap();
+    assert_eq!(deployer_of(&db, "wojak"), DEPLOYER);
+  }
 }
