@@ -466,26 +466,10 @@ impl Decodable for Block {
     fn consensus_decode<R: io::Read + ?Sized>(r: &mut R) -> Result<Self, Error> {
         let header = BlockHeader::consensus_decode(r)?;
 
-        const VERSION_FLAG_AUXPOW: i32 = 1 << 8;
-        if header.version & VERSION_FLAG_AUXPOW != 0 {
-            let _parent_coinbase_tx = Transaction::consensus_decode(r)?;
-
-            let _parent_blockhash = BlockHash::consensus_decode(r)?;
-
-            let _coinbase_merkle_branch_len = VarInt::consensus_decode(r)?;
-            for _ in 0.. _coinbase_merkle_branch_len.0 {
-                let _coinbase_merkle_branch_hash = BlockHash::consensus_decode(r)?;
-            }
-            let _coinbase_merkle_branch_size_mask = i32::consensus_decode(r)?;
-
-            let _blockchain_merkle_branch_len = VarInt::consensus_decode(r)?;
-            for _ in 0.. _blockchain_merkle_branch_len.0 {
-                let _blockchain_merkle_branch_hash = BlockHash::consensus_decode(r)?;
-            }
-            let _blockchain_merkle_branch_size_mask = i32::consensus_decode(r)?;
-
-            let _parent_block_header = BlockHeader::consensus_decode(r)?;
-        }
+        // Wojakcoin has no merged mining: wojakcoind serializes a block as the
+        // 80-byte header followed by the transactions, and nothing else. Do not
+        // look for an AuxPoW payload based on a header version bit. Miners are
+        // free to set any version bits (including 1 << 8) and such blocks are valid.
 
         let txdata = Vec::<Transaction>::consensus_decode(r)?;
         
